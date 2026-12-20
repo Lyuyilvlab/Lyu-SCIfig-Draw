@@ -13,15 +13,14 @@ description: 让 AI agent（为 Codex + GPT-6.3 Astra 优化）操控可见的 P
 - `scripts/compare.py`：把导出图和参考图逐格比对，给出分数、整体偏移和需要修的区域（带 PPT 坐标）。
 - `scripts/export_svg.ps1`：把幻灯片导出为 SVG。
 - `scripts/svg_check.py`：检查 SVG 是否纯矢量、文字是否可编辑。
-- `scripts/origin_check.py`：检查能否用 Python 操控 Origin（模式 C）。
-- `scripts/origin_plot.py`：按 JSON 说明把数据画成期刊风格的 Origin 图，导出 OPJU / SVG / PDF / PNG（模式 C）。
+- `scripts/origin_live.py`：接管用户已打开的 Origin 窗口，每条命令做一步操作（模式 C）。
 
 Python 脚本需要 Pillow 和 numpy；缺的话在本目录建虚拟环境安装，不要动用户的全局 Python。
 
 三种模式：
 - 模式 A：照参考图精准还原（PowerPoint）
 - 模式 B：按描述画机制图/示意图（PowerPoint）
-- 模式 C：实验数据画成数据图（Origin）。折线、散点、柱状、误差棒这类结果图走这个模式。
+- 模式 C：在前台操控 Origin，把实验数据画成数据图。折线、散点、柱状、误差棒这类结果图走这个模式。
 
 机制图、示意图用 PowerPoint；有数据表的结果图用 Origin。不用 WPS、draw.io 或 Illustrator。
 
@@ -80,33 +79,44 @@ Python 脚本需要 Pillow 和 numpy；缺的话在本目录建虚拟环境安�
 - 文字一个标签一个文本框，用系统常见字体（Arial / Helvetica / 微软雅黑），否则 SVG 在别的电脑上字体会变。
 - 画完后运行 `ppt_helper.ps1 -Action lint`，有问题先修。
 
-## 模式 C：用 Origin 画数据图
+## 模式 C：在前台操控 Origin 画数据图
 
-不需要 PowerPoint 插件。需要 Windows 上已激活的 Origin（2021 或更新），以及 Python 包 `originpro`、`pandas`、`openpyxl`。
+目标是让观众看到 agent 在用户自己的 Origin 窗口里一步一步操作：建表 → 填数据 → 出图 → 改坐标轴 → 调样式 → 导出。**不要用 originpro 包，也不要写一个一次性跑完的后台脚本**：originpro 会另开一个看不见的 Origin。只用 `origin_live.py`，每次调用只做一步，调用完 Origin 窗口立刻变化，然后 agent 再决定下一步。
 
-### C1 检查环境
-运行 `python <skill>/scripts/origin_check.py`。`connect`、`plot` 都是 OK 才继续；`svg_export` 失败时，交付改用 PDF 和 EMF，并告诉用户。
+需要：Windows，已激活的 Origin，`pip install pywin32 pandas openpyxl`。不需要 PowerPoint 插件。下文 `OL` 指 `python <skill>/scripts/origin_live.py --pace 0.8`（录屏用 0.8，平时用 0）。
 
-### C2 读懂数据，写 spec
-1. 先打开用户的数据文件，列出列名、行数、数值范围，确认哪列是 x、哪些是 y、有没有 SD/SEM 列。
+### C1 接管窗口
+先请用户把 Origin 打开（新建空项目即可），然后运行 `OL status`：它会连上这个窗口、拉到前台并最大化，返回版本号和已有窗口。如果返回 `ok: false`，把 error 告诉用户，不要改用 originpro。
+
+### C2 读懂数据，定方案（先给用户看）
+1. 打开数据文件，列出列名、行数、数值范围，确认哪列是 x、哪些是 y、有没有 SD/SEM 列。
 2. 选图型：随时间或浓度变化用 `linesymb`；分组比较用 `column` 加误差棒；两个连续变量的关系用 `scatter`；密集的连续曲线（光谱、XRD）用 `line`。
-3. 写一个 JSON spec（字段见 `origin_plot.py` 开头的说明），保存在用户的数据旁边。坐标轴标题必须带单位，写成 `Time (h)` 这样。
-4. 拿不准的事情要问用户，不要猜：误差是 SD 还是 SEM、n 是多少、要不要对数坐标、投稿期刊的尺寸要求。
-5. 不改动、不平滑、不删除任何数据点。需要剔除异常值时，先问用户。
+3. 坐标轴标题必须带单位，比如 `Time (h)`。
+4. 拿不准的要问用户：误差是 SD 还是 SEM、n 是多少、要不要对数坐标、投稿期刊的尺寸。
+5. 不改动、不平滑、不删除任何数据点。
 
-### C3 作图
-运行 `python <skill>/scripts/origin_plot.py --spec spec.json --out-dir <输出目录> --pace 0.8`。录屏时用 `--pace 0.8`，Origin 窗口会一步一步出现：工作表 → 曲线 → 坐标轴 → 样式；平时用 `--pace 0`。可以先加 `--dry-run` 检查 spec 和数据，不连 Origin。
+### C3 一步一步操作（每步之后看返回的 JSON）
+1. 建表：`OL new-book --data 数据.xlsx --x Time --y Control,Treated --yerr Control_SD,Treated_SD --labels "Time (h)|Control|Treated|SD|SD"`。返回的 `book` 是工作簿名，`columns` 的顺序就是列号（从 1 开始）。
+2. 出图：`OL plot --book <book> --x 1 --y 2,3 --yerr 4,5 --type linesymb`。返回的 `graph` 是图名；每条曲线都会依次画出来。
+3. 坐标轴：`OL axis --graph <graph> --xtitle "Time (h)" --ytitle "Relative expression"`，需要时加 `--xlim 0,48`、`--ylim`、`--ylog`。
+4. 样式：`OL style --graph <graph> --preset nature`（刻度字 7pt、标题 8pt、刻度朝外、无网格、无上右边框、1pt 线宽、期刊配色；需要色盲友好用 `colorblind`）。
+5. 图例：`OL legend --graph <graph>`，只有一条曲线时用 `--off`。
+6. 看效果：`OL snapshot --graph <graph> --out <工作目录>/check.png`，打开 PNG 检查：文字重叠、图例挡数据、坐标范围、误差棒在不在。返回 JSON 里 `applied` 为 false 的项目也要处理。
+7. 修细节：用 `OL lt "LabTalk 代码"` 直接改，每次改一处，改完再 snapshot。常用：
+   - 激活窗口 `win -a Graph1;`
+   - 坐标轴标题 `xb.text$ = "Time (h)";`、`yl.text$ = "...";`
+   - 坐标范围 `layer.x.from = 0; layer.x.to = 48;`；对数轴 `layer.y.type = 2;`
+   - 自动调整坐标范围 `layer -a;`
+   - 加文字标注（如显著性星号）：用 LabTalk 的 `label` 命令，先查文档确认参数
+   - 刷新图例 `legend -r;`
+   LabTalk 命令拿不准时，先查 Origin 官方文档（docs.originlab.com）再用，不要连续试错。
+8. 节奏：每个命令之间自然停顿，观众能看清每一步发生了什么。不要把多步合并成一条长 LabTalk。
 
-默认期刊样式：刻度字号 7pt，坐标轴标题 8pt，线宽 1pt，刻度朝外，无网格，无上边框和右边框，图例无边框；配色 `nature`，需要色盲友好时用 `colorblind`；单栏宽 3.5 英寸，双栏 7.2 英寸。
-
-### C4 检查和修改
-1. 打开导出的 PNG 自己看：文字有没有重叠，图例有没有挡住数据，坐标范围合不合适，误差棒在不在。
-2. 读 `<name>_report.json`：`skipped` 里列出的是没设置成功的样式，其中误差棒失败要特别告诉用户。
-3. 要修改时，优先改 spec 重新运行，保证可复现。只有 spec 管不到的细节（比如加显著性星号、标注箭头），才用 `op.lt_exec` 发 LabTalk 命令直接改，并把这些命令记录在汇报里。
-4. 运行 `python <skill>/scripts/svg_check.py <输出>.svg`。
-
-### C5 交付
-`.opju`（用户可以在 Origin 里继续改）、`.svg`、`.pdf`、`.png`（2000px 宽），再加一段汇报：图型、用了哪些列、误差类型、跳过的样式、待用户确认的事项。保持 Origin 窗口打开，不要退出 Origin。
+### C4 导出和交付
+1. `OL export --graph <graph> --out-base <输出目录>/fig2a --formats svg,pdf,png`
+2. `OL save --out <输出目录>/fig2a.opju`
+3. `python <skill>/scripts/svg_check.py <输出目录>/fig2a.svg`
+4. 汇报：图型、用了哪些列、误差类型、执行过的 LabTalk 修改、没成功的步骤、待用户确认的事项。保持 Origin 打开，不要关闭用户的窗口或项目。
 
 ## 录屏节奏
 
