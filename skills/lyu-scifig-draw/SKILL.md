@@ -110,7 +110,14 @@ Python 脚本需要 Pillow 和 numpy；缺的话在本目录建虚拟环境安�
    - 加文字标注（如显著性星号）：用 LabTalk 的 `label` 命令，先查文档确认参数
    - 刷新图例 `legend -r;`
    LabTalk 命令拿不准时，先查 Origin 官方文档（docs.originlab.com）再用，不要连续试错。
-8. 节奏：每个命令之间自然停顿，观众能看清每一步发生了什么。不要把多步合并成一条长 LabTalk。
+8. 双 y 轴（比如左轴电压、右轴功率密度，左轴浓度、右轴去除率）：先 `OL plot ... --template doubley` 画左轴曲线，记下图名，再 `OL plot --into <graph> --layer 2 ...` 画右轴曲线；右轴标题用 `OL axis --graph <graph> --layer 2 --ytitle ...`，右轴配色用 `OL style --graph <graph> --layer 2 --offset 1`，颜色就会接着左轴往下排。
+9. 节奏：每个命令之间自然停顿，观众能看清每一步发生了什么。不要把多步合并成一条长 LabTalk。
+
+### C3.5 复现参考图的配色和多面板图板
+1. 用户给了参考图时，先跑 `ref_probe.py` 看主色，再对照参考图逐个面板确认：哪组数据用哪个颜色、是空心还是实心符号、柱子有没有黑边。没有参考图时，用 `--preset soft`（柔和的顶刊配色）或 `nature`。
+2. 每个面板先单独画成一张图，样式统一（同样的字号、线宽、配色规则），每张都 snapshot 检查一遍。
+3. 全部画完后拼图板：`OL merge --graphs Graph1,Graph2,Graph3,Graph4,Graph5,Graph6 --rows 2 --cols 3 --width-in 7.2 --height-in 5`。它会自动加上 a、b、c 面板标号，原图保留不删。
+4. 拼好后对拼出来的图 snapshot，检查面板之间有没有重叠、标号位置对不对、字号缩放后还能不能看清（不能小于 6pt），再导出和保存。
 
 ### C4 导出和交付
 1. `OL export --graph <graph> --out-base <输出目录>/fig2a --formats svg,pdf,png`
