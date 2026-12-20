@@ -1,13 +1,14 @@
 # Lyu-SCIfig-Draw
 
-让 AI agent 操控 PowerPoint 画科研图：**照参考图精准还原**，或**按描述画新的机制图**，最后导出**可编辑的 SVG**。为 Codex + GPT-6.3 Astra 优化，也适用于其他支持 Agent Skills 的 agent。
+让 AI agent 操控 PowerPoint 和 Origin 画科研图：用 PowerPoint **照参考图精准还原**或**按描述画机制图**，用 Origin **把实验数据画成期刊风格的数据图**，最后都能导出**可编辑的 SVG**。为 Codex + GPT-6.3 Astra 优化，也适用于其他支持 Agent Skills 的 agent。
 
-An Agent Skill that drives a live PowerPoint (Windows) to redraw scientific figures from a reference image or draw new mechanism diagrams, then exports clean, editable SVG.
+An Agent Skill that drives live PowerPoint and OriginPro (Windows): redraw scientific figures from a reference image, draw mechanism diagrams, or plot experimental data in journal style, then export clean, editable SVG.
 
 ## 功能
 
 - **精准还原**：测量参考图（比例、像素→PPT 坐标换算、主色），把参考图变浅铺在底层当描图纸，分区域绘制；每画完一块就和原图逐格比对，自动定位漏画、多画、颜色不对的位置并修正，全图达到 0.9 分才算通过。
 - **按描述画图**：先出设计稿（实体、关系、区室、配色），再分区域绘制；统一激活/抑制/转运箭头规范和配色。
+- **Origin 数据图**：读你的 CSV/Excel，按期刊规范（7–8pt 字号、1pt 线宽、刻度朝外、无上右边框、色盲友好配色、单栏/双栏尺寸）画折线、散点、柱状和误差棒图，导出 OPJU（可在 Origin 里继续改）、SVG、PDF、PNG。
 - **SVG 导出**：优先用 PowerPoint 自带 SVG 导出，失败时依次用 Inkscape、LibreOffice、pdftocairo 兜底；导出后自动检查有没有混进位图、文字能否编辑。
 - **适合录屏**：PPT 保持在前台，一块一块出现，区域之间留停顿方便剪辑。
 
@@ -27,15 +28,20 @@ npx skills add Lyuyilvlab/Lyu-SCIfig-Draw
 
 手动安装：把 `skills/lyu-scifig-draw` 整个文件夹复制到 `~/.codex/skills/`（Codex）或 `~/.claude/skills/`（Claude Code）。
 
-### 2. 安装绘图后端（必需）
+### 2. 安装绘图后端
+
+**PowerPoint 模式（A/B）需要：**
 
 本 skill 通过 [icebird1998/scientific-illustrator](https://github.com/icebird1998/scientific-illustrator)（MIT）的 PowerPoint MCP 工具实际作画。在 Codex 里发：
 
 > 请安装 https://github.com/icebird1998/scientific-illustrator。把仓库根目录注册为 Codex Marketplace，然后安装 scientific-illustrator@scientific-illustrator-tools。完成后提醒我重启 Codex。
 
+**Origin 模式（C）需要：** Windows 上已激活的 OriginPro 2021 或更新版本，以及 `pip install originpro pandas openpyxl`。不需要上面的 PowerPoint 插件。
+
 ### 3. 环境要求
 
-- Windows + Microsoft 365 版 PowerPoint
+- Windows + Microsoft 365 版 PowerPoint（模式 A/B）
+- Windows + OriginPro 2021+（模式 C）
 - Python 3.9+（脚本用到 Pillow、numpy）
 - 可选：[Inkscape](https://inkscape.org) 或 LibreOffice，作为 SVG 导出兜底
 
@@ -58,6 +64,14 @@ System Xc⁻ 摄入胱氨酸 → GSH 合成 → GPX4 清除脂质过氧化物；
 Erastin 抑制 System Xc⁻，RSL3 抑制 GPX4。先给我 design_spec，再分区域绘制，最后保存 PPTX 并导出 SVG。
 ```
 
+用 Origin 画数据图：
+
+```text
+用 $lyu-scifig-draw 模式 C，把 D:\data\qpcr.xlsx 里的数据用 Origin 画成期刊风格的折线图：
+x 是 Time，y 是 Control 和 Treated，误差列是 Control_SD 和 Treated_SD（SD，n=3）。
+单栏尺寸，导出 OPJU、SVG 和 PNG。
+```
+
 ## 目录
 
 ```
@@ -68,12 +82,14 @@ skills/lyu-scifig-draw/
     ├── compare.py        # 导出图与参考图逐格比对
     ├── ppt_helper.ps1    # 幻灯片尺寸、描图底图、效果检查
     ├── export_svg.ps1    # 导出 SVG（多路线兜底）
-    └── svg_check.py      # 检查 SVG 是否纯矢量
+    ├── svg_check.py      # 检查 SVG 是否纯矢量
+    ├── origin_check.py   # 检查能否操控 Origin
+    └── origin_plot.py    # Origin 期刊风格数据图
 ```
 
 ## 状态
 
-早期版本。Python 脚本已用测试图验证；PowerShell 脚本需要 Windows + PowerPoint，欢迎提 issue 反馈。
+早期版本。参考图测量、比对、SVG 检查脚本已用测试图验证；PowerShell 脚本和 Origin 脚本需要在 Windows + PowerPoint / Origin 上实测，欢迎提 issue 反馈。
 
 ## 许可
 

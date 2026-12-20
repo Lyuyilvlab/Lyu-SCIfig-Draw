@@ -1,9 +1,9 @@
 ---
 name: lyu-scifig-draw
-description: 让 AI agent（为 Codex + GPT-6.3 Astra 优化）操控可见的 PowerPoint，现场画科研机制图、通路图、图形摘要，或照着参考图精准还原，最后导出可编辑的 SVG。用户说"照这张图画""还原这张机制图""现场画一张机制图""导出 SVG"时使用。
+description: 让 AI agent（为 Codex + GPT-6.3 Astra 优化）操控可见的 PowerPoint 画科研机制图、通路图、图形摘要，或照参考图精准还原；操控 Origin 把实验数据画成期刊风格的数据图；都能导出可编辑的 SVG。用户说"照这张图画""画一张机制图""用 Origin 画这组数据""导出 SVG"时使用。
 ---
 
-# Lyu-SCIfig-Draw：AI 操控 PowerPoint 画科研图
+# Lyu-SCIfig-Draw：AI 操控 PowerPoint 和 Origin 画科研图
 
 这是"导演层"skill：真正操作 PowerPoint 的是 icebird1998/scientific-illustrator 插件的 `powerpoint_*` MCP 工具。本 skill 负责四件事：精准还原的流程、比对和修正的量化标准、适合录屏的节奏、SVG 交付。
 
@@ -13,12 +13,19 @@ description: 让 AI agent（为 Codex + GPT-6.3 Astra 优化）操控可见的 P
 - `scripts/compare.py`：把导出图和参考图逐格比对，给出分数、整体偏移和需要修的区域（带 PPT 坐标）。
 - `scripts/export_svg.ps1`：把幻灯片导出为 SVG。
 - `scripts/svg_check.py`：检查 SVG 是否纯矢量、文字是否可编辑。
+- `scripts/origin_check.py`：检查能否用 Python 操控 Origin（模式 C）。
+- `scripts/origin_plot.py`：按 JSON 说明把数据画成期刊风格的 Origin 图，导出 OPJU / SVG / PDF / PNG（模式 C）。
 
 Python 脚本需要 Pillow 和 numpy；缺的话在本目录建虚拟环境安装，不要动用户的全局 Python。
 
-只用 PowerPoint，不用 WPS、draw.io 或 Illustrator。
+三种模式：
+- 模式 A：照参考图精准还原（PowerPoint）
+- 模式 B：按描述画机制图/示意图（PowerPoint）
+- 模式 C：实验数据画成数据图（Origin）。折线、散点、柱状、误差棒这类结果图走这个模式。
 
-## 第 0 步：连接和准备（不出镜）
+机制图、示意图用 PowerPoint；有数据表的结果图用 Origin。不用 WPS、draw.io 或 Illustrator。
+
+## 第 0 步：连接和准备（模式 A/B，不出镜）
 
 1. 调 `powerpoint_status`、`powerpoint_get_capabilities`，确认 backend 是 Windows COM 实时模式。如果只能走 OOXML 文件模式，告诉用户"画面不会一笔一笔出现，不适合录屏"，停下等用户决定。
 2. 调 `powerpoint_new_presentation` 新建空白演示文稿，不要动用户已打开的其他 PPT。
@@ -66,12 +73,40 @@ Python 脚本需要 Pillow 和 numpy；缺的话在本目录建虚拟环境安�
 
 没有参考图时，按 `$design-scientific-figure` 先写 design_spec：一句话结论、实体清单（名称/类别/颜色）、关系清单、区室、阅读方向、4–6 个区域。关系约定：激活 → 实心箭头，抑制 ⊣ 平头线，转运/转化 → 虚线箭头，结合 = 无箭头细线，反馈 = 弧形箭头。配色最多 5 个语义色：主通路 #3B6FB6，抑制/损伤 #C8553D，代谢物 #E2A33B，区室底 #EEF2F7，文字和线条 #2B2B2B。拿不准的科学关系画成虚线加"?"，列在汇报里，不要编。
 
-## 两种模式都要遵守：保证 SVG 是干净的矢量
+## 模式 A/B 都要遵守：保证 SVG 是干净的矢量
 
 - 每个形状都显式设置纯色填充和纯色线条。不用阴影、发光、柔化边缘、渐变、三维效果、艺术字效果，这些在 SVG 里会被转成位图。
 - 不插入图片。唯一例外是参考图里的显微照片等无法用形状表达的内容，且要裁到最小。
 - 文字一个标签一个文本框，用系统常见字体（Arial / Helvetica / 微软雅黑），否则 SVG 在别的电脑上字体会变。
 - 画完后运行 `ppt_helper.ps1 -Action lint`，有问题先修。
+
+## 模式 C：用 Origin 画数据图
+
+不需要 PowerPoint 插件。需要 Windows 上已激活的 Origin（2021 或更新），以及 Python 包 `originpro`、`pandas`、`openpyxl`。
+
+### C1 检查环境
+运行 `python <skill>/scripts/origin_check.py`。`connect`、`plot` 都是 OK 才继续；`svg_export` 失败时，交付改用 PDF 和 EMF，并告诉用户。
+
+### C2 读懂数据，写 spec
+1. 先打开用户的数据文件，列出列名、行数、数值范围，确认哪列是 x、哪些是 y、有没有 SD/SEM 列。
+2. 选图型：随时间或浓度变化用 `linesymb`；分组比较用 `column` 加误差棒；两个连续变量的关系用 `scatter`；密集的连续曲线（光谱、XRD）用 `line`。
+3. 写一个 JSON spec（字段见 `origin_plot.py` 开头的说明），保存在用户的数据旁边。坐标轴标题必须带单位，写成 `Time (h)` 这样。
+4. 拿不准的事情要问用户，不要猜：误差是 SD 还是 SEM、n 是多少、要不要对数坐标、投稿期刊的尺寸要求。
+5. 不改动、不平滑、不删除任何数据点。需要剔除异常值时，先问用户。
+
+### C3 作图
+运行 `python <skill>/scripts/origin_plot.py --spec spec.json --out-dir <输出目录> --pace 0.8`。录屏时用 `--pace 0.8`，Origin 窗口会一步一步出现：工作表 → 曲线 → 坐标轴 → 样式；平时用 `--pace 0`。可以先加 `--dry-run` 检查 spec 和数据，不连 Origin。
+
+默认期刊样式：刻度字号 7pt，坐标轴标题 8pt，线宽 1pt，刻度朝外，无网格，无上边框和右边框，图例无边框；配色 `nature`，需要色盲友好时用 `colorblind`；单栏宽 3.5 英寸，双栏 7.2 英寸。
+
+### C4 检查和修改
+1. 打开导出的 PNG 自己看：文字有没有重叠，图例有没有挡住数据，坐标范围合不合适，误差棒在不在。
+2. 读 `<name>_report.json`：`skipped` 里列出的是没设置成功的样式，其中误差棒失败要特别告诉用户。
+3. 要修改时，优先改 spec 重新运行，保证可复现。只有 spec 管不到的细节（比如加显著性星号、标注箭头），才用 `op.lt_exec` 发 LabTalk 命令直接改，并把这些命令记录在汇报里。
+4. 运行 `python <skill>/scripts/svg_check.py <输出>.svg`。
+
+### C5 交付
+`.opju`（用户可以在 Origin 里继续改）、`.svg`、`.pdf`、`.png`（2000px 宽），再加一段汇报：图型、用了哪些列、误差类型、跳过的样式、待用户确认的事项。保持 Origin 窗口打开，不要退出 Origin。
 
 ## 录屏节奏
 
@@ -79,7 +114,7 @@ Python 脚本需要 Pillow 和 numpy；缺的话在本目录建虚拟环境安�
 - 模式 B 整图目标 2–4 分钟；模式 A 区域多时可以更长，后期快放。不要开 Persistent Mode 长时间自主运行。
 - 不要用操作系统的鼠标键盘模拟，全部通过 MCP 工具画。
 
-## 交付
+## 交付（模式 A/B）
 
 1. `ppt_helper.ps1 -Action trace-off`，`ppt_helper.ps1 -Action lint` 通过。
 2. `powerpoint_save` 保存 `.pptx`（另存，不覆盖用户原文件）。
