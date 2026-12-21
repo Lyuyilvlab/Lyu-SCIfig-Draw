@@ -29,7 +29,7 @@
   export    --out-base PATH [--graph G] [--formats svg,pdf,png]
   save      --out F.opju                保存项目
 
-公共参数：--pace 秒（每个动作后停顿，录屏用 0.6–1.0）
+公共参数：--pace 秒（每个动作后停顿，需要放慢时用 0.6–1.0）
 每条命令输出一行 JSON：{"ok": true/false, ...}，失败时有 "error"。
 """
 import argparse, json, os, sys, time

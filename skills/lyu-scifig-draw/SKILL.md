@@ -5,7 +5,7 @@ description: 让 AI agent（为 Codex + GPT-6.3 Astra 优化）操控可见的 P
 
 # Lyu-SCIfig-Draw：AI 操控 PowerPoint 和 Origin 画科研图
 
-这是"导演层"skill：真正操作 PowerPoint 的是 icebird1998/scientific-illustrator 插件的 `powerpoint_*` MCP 工具。本 skill 负责四件事：精准还原的流程、比对和修正的量化标准、适合录屏的节奏、SVG 交付。
+这是"导演层"skill：真正操作 PowerPoint 的是 icebird1998/scientific-illustrator 插件的 `powerpoint_*` MCP 工具。本 skill 负责四件事：精准还原的流程、比对和修正的量化标准、在前台逐步操作的规则、SVG 交付。
 
 本目录的脚本（`<skill>` 指本 skill 的目录）：
 - `scripts/ref_probe.py`：量参考图，给出幻灯片尺寸、像素→磅换算、主色，生成带坐标网格的参考图。
@@ -24,9 +24,9 @@ Python 脚本需要 Pillow 和 numpy；缺的话在本目录建虚拟环境安�
 
 机制图、示意图用 PowerPoint；有数据表的结果图用 Origin。不用 WPS、draw.io 或 Illustrator。
 
-## 第 0 步：连接和准备（模式 A/B，不出镜）
+## 第 0 步：连接和准备（模式 A/B）
 
-1. 调 `powerpoint_status`、`powerpoint_get_capabilities`，确认 backend 是 Windows COM 实时模式。如果只能走 OOXML 文件模式，告诉用户"画面不会一笔一笔出现，不适合录屏"，停下等用户决定。
+1. 调 `powerpoint_status`、`powerpoint_get_capabilities`，确认 backend 是 Windows COM 实时模式。如果只能走 OOXML 文件模式，告诉用户"只能生成文件，看不到逐步绘制的过程"，停下等用户决定。
 2. 调 `powerpoint_new_presentation` 新建空白演示文稿，不要动用户已打开的其他 PPT。
 3. 调 `powerpoint_set_focus_policy(foreground)`，PPT 全程保持在前台。
 
@@ -81,9 +81,9 @@ Python 脚本需要 Pillow 和 numpy；缺的话在本目录建虚拟环境安�
 
 ## 模式 C：在前台操控 Origin 画数据图
 
-目标是让观众看到 agent 在用户自己的 Origin 窗口里一步一步操作：建表 → 填数据 → 出图 → 改坐标轴 → 调样式 → 导出。**不要用 originpro 包，也不要写一个一次性跑完的后台脚本**：originpro 会另开一个看不见的 Origin。只用 `origin_live.py`，每次调用只做一步，调用完 Origin 窗口立刻变化，然后 agent 再决定下一步。
+目标是让用户看到 agent 在用户自己的 Origin 窗口里一步一步操作：建表 → 填数据 → 出图 → 改坐标轴 → 调样式 → 导出。**不要用 originpro 包，也不要写一个一次性跑完的后台脚本**：originpro 会另开一个看不见的 Origin。只用 `origin_live.py`，每次调用只做一步，调用完 Origin 窗口立刻变化，然后 agent 再决定下一步。
 
-需要：Windows，已激活的 Origin，`pip install pywin32 pandas openpyxl`。不需要 PowerPoint 插件。下文 `OL` 指 `python <skill>/scripts/origin_live.py --pace 0.8`（录屏用 0.8，平时用 0）。
+需要：Windows，已激活的 Origin，`pip install pywin32 pandas openpyxl`。不需要 PowerPoint 插件。下文 `OL` 指 `python <skill>/scripts/origin_live.py`（加 `--pace 秒` 可以让每步之后停顿一下，默认不停）。
 
 ### C1 接管窗口
 先请用户把 Origin 打开（新建空项目即可），然后运行 `OL status`：它会连上这个窗口、拉到前台并最大化，返回版本号和已有窗口。如果返回 `ok: false`，把 error 告诉用户，不要改用 originpro。
@@ -111,7 +111,7 @@ Python 脚本需要 Pillow 和 numpy；缺的话在本目录建虚拟环境安�
    - 刷新图例 `legend -r;`
    LabTalk 命令拿不准时，先查 Origin 官方文档（docs.originlab.com）再用，不要连续试错。
 8. 双 y 轴（比如左轴电压、右轴功率密度，左轴浓度、右轴去除率）：先 `OL plot ... --template doubley` 画左轴曲线，记下图名，再 `OL plot --into <graph> --layer 2 ...` 画右轴曲线；右轴标题用 `OL axis --graph <graph> --layer 2 --ytitle ...`，右轴配色用 `OL style --graph <graph> --layer 2 --offset 1`，颜色就会接着左轴往下排。
-9. 节奏：每个命令之间自然停顿，观众能看清每一步发生了什么。不要把多步合并成一条长 LabTalk。
+9. 每次只做一步，不要把多步合并成一条长 LabTalk。
 
 ### C3.5 复现参考图的配色和多面板图板
 1. 用户给了参考图时，先跑 `ref_probe.py` 看主色，再对照参考图逐个面板确认：哪组数据用哪个颜色、是空心还是实心符号、柱子有没有黑边。没有参考图时，用 `--preset soft`（柔和的顶刊配色）或 `nature`。
@@ -125,11 +125,10 @@ Python 脚本需要 Pillow 和 numpy；缺的话在本目录建虚拟环境安�
 3. `python <skill>/scripts/svg_check.py <输出目录>/fig2a.svg`
 4. 汇报：图型、用了哪些列、误差类型、执行过的 LabTalk 修改、没成功的步骤、待用户确认的事项。保持 Origin 打开，不要关闭用户的窗口或项目。
 
-## 录屏节奏
+## 操作规则
 
-- 每个区域画完停 1–2 秒再开始下一个，给剪辑留切点。比对（A4 第 2 步）会让画面闪一下，剪辑时剪掉即可。
-- 模式 B 整图目标 2–4 分钟；模式 A 区域多时可以更长，后期快放。不要开 Persistent Mode 长时间自主运行。
-- 不要用操作系统的鼠标键盘模拟，全部通过 MCP 工具画。
+- 不要用操作系统的鼠标键盘模拟，PowerPoint 全部通过 MCP 工具画，Origin 全部通过 `origin_live.py`。
+- 不要开 Persistent Mode 长时间自主运行。
 
 ## 交付（模式 A/B）
 
